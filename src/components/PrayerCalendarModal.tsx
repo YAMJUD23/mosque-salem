@@ -20,19 +20,40 @@ export const PrayerCalendarModal: React.FC<PrayerCalendarModalProps> = ({
   const [mawaqitCalendar, setMawaqitCalendar] = useState<Array<Record<string, string[]>> | null>(null);
 
   React.useEffect(() => {
-    if (isOpen) {
-      fetch('/api/mawaqit')
-        .then((res) => {
-          if (!res.ok) throw new Error('API unavailable');
-          return res.json();
-        })
-        .then((data) => {
-          if (data?.calendar) {
+    if (!isOpen) return;
+    const base = import.meta.env.BASE_URL || '/';
+    const cleanBase = base.endsWith('/') ? base : `${base}/`;
+    const ts = Date.now();
+
+    const loadCalendar = async () => {
+      try {
+        const apiRes = await fetch(`/api/mawaqit?t=${ts}`, { cache: 'no-store' });
+        const ct = apiRes.headers.get('content-type') || '';
+        if (apiRes.ok && ct.includes('application/json')) {
+          const data = await apiRes.json();
+          if (Array.isArray(data?.calendar) && data.calendar.length === 12) {
+            setMawaqitCalendar(data.calendar);
+            return;
+          }
+        }
+      } catch {
+        // fallback to static JSON on GitHub Pages
+      }
+      try {
+        const staticRes = await fetch(`${cleanBase}api/mawaqit.json?t=${ts}`, { cache: 'no-store' });
+        const ct = staticRes.headers.get('content-type') || '';
+        if (staticRes.ok && ct.includes('application/json')) {
+          const data = await staticRes.json();
+          if (Array.isArray(data?.calendar) && data.calendar.length === 12) {
             setMawaqitCalendar(data.calendar);
           }
-        })
-        .catch(() => {});
-    }
+        }
+      } catch {
+        // keep bundled calendar inside getMonthlyCalendar
+      }
+    };
+
+    loadCalendar();
   }, [isOpen]);
 
   if (!isOpen) return null;

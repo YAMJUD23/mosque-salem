@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Clock, Calendar, CalendarDays, ExternalLink, RefreshCw } from 'lucide-react';
+import mawaqitStaticData from '../../public/api/mawaqit.json';
 import {
   getPrayerScheduleInfo,
   formatFrenchDate,
@@ -15,6 +16,12 @@ interface PrayerTimesStripProps {
   onOpenCalendar?: () => void;
 }
 
+const STATIC_CALENDAR =
+  Array.isArray((mawaqitStaticData as { calendar?: Array<Record<string, string[]>> | null }).calendar) &&
+  (mawaqitStaticData as { calendar?: Array<Record<string, string[]>> | null }).calendar?.length === 12
+    ? ((mawaqitStaticData as { calendar?: Array<Record<string, string[]>> }).calendar ?? null)
+    : null;
+
 export const PrayerTimesStrip: React.FC<PrayerTimesStripProps> = ({
   mawaqitUrl,
   overrideTimes,
@@ -29,67 +36,77 @@ export const PrayerTimesStrip: React.FC<PrayerTimesStripProps> = ({
     jumua?: string;
     calendar?: Array<Record<string, string[]>> | null;
   }>({
-    times: {
-      fajr: '06:06',
-      shuruk: '07:23',
-      dhuhr: '12:39',
-      asr: '15:28',
-      maghrib: '17:56',
-      isha: '19:10',
-    },
-    iqama: {
-      fajr: '06:16',
-      shuruk: '-',
-      dhuhr: '12:49',
-      asr: '15:38',
-      maghrib: '18:01',
-      isha: '19:20',
-    },
-    jumua: '13:00',
-    calendar: null,
+    times: mawaqitStaticData.times,
+    iqama: mawaqitStaticData.iqama,
+    jumua: mawaqitStaticData.jumua || '13:00',
+    calendar: STATIC_CALENDAR,
   });
 
-  const fetchLiveMawaqit = () => {
+  const fetchLiveMawaqit = useCallback(async (isManual = false) => {
     setIsRefreshing(true);
+    const ts = Date.now();
     const base = import.meta.env.BASE_URL || '/';
     const cleanBase = base.endsWith('/') ? base : `${base}/`;
-    fetch(`${cleanBase}api/mawaqit.json?t=${Date.now()}`, { credentials: 'include' })
-      .then((res) => {
-        if (!res.ok) return fetch(`/api/mawaqit?t=${Date.now()}`, { credentials: 'include' });
-        return res;
-      })
-      .then((res) => {
-        if (!res.ok) throw new Error('API unavailable');
-        return res.json();
-      })
-      .then((data) => {
-        if (data?.times) {
-          setLiveData({
-            times: data.times,
-            iqama: data.iqama,
-            jumua: data.jumua,
-            calendar: data.calendar || null,
-          });
-          const parisNow = getCurrentParisDate();
-          setCurrentDate(parisNow);
-          setLastSync(
-            parisNow.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-          );
+
+    let data: {
+      times?: Record<string, string>;
+      iqama?: Record<string, string>;
+      jumua?: string;
+      calendar?: Array<Record<string, string[]>> | null;
+    } | null = null;
+
+    try {
+      // 1. Try live server endpoint first (/api/mawaqit)
+      try {
+        const apiRes = await fetch(`/api/mawaqit?refresh=${isManual ? '1' : '0'}&t=${ts}`, {
+          cache: 'no-store',
+        });
+        const contentType = apiRes.headers.get('content-type') || '';
+        if (apiRes.ok && contentType.includes('application/json')) {
+          data = await apiRes.json();
         }
-      })
-      .catch(() => {
-        setLastSync('À jour');
-      })
-      .finally(() => {
-        setIsRefreshing(false);
-      });
-  };
+      } catch {
+        // Ignore on static hosts like GitHub Pages
+      }
+
+      // 2. Fallback to static api/mawaqit.json updated by GitHub Actions
+      if (!data?.times) {
+        const staticRes = await fetch(`${cleanBase}api/mawaqit.json?t=${ts}`, {
+          cache: 'no-store',
+        });
+        const contentType = staticRes.headers.get('content-type') || '';
+        if (staticRes.ok && contentType.includes('application/json')) {
+          data = await staticRes.json();
+        }
+      }
+
+      if (data?.times) {
+        const validCalendar =
+          Array.isArray(data.calendar) && data.calendar.length === 12 ? data.calendar : null;
+        setLiveData((prev) => ({
+          times: validCalendar || !prev.calendar ? data!.times : prev.times,
+          iqama: validCalendar || !prev.calendar ? data!.iqama : prev.iqama,
+          jumua: data!.jumua || prev.jumua || '13:00',
+          calendar: validCalendar || prev.calendar || STATIC_CALENDAR,
+        }));
+      }
+      const parisNow = getCurrentParisDate();
+      setCurrentDate(parisNow);
+      setLastSync(
+        parisNow.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+      );
+    } catch {
+      setLastSync('Calendrier local');
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, []);
 
   useEffect(() => {
-    fetchLiveMawaqit();
+    fetchLiveMawaqit(false);
 
     const syncInterval = setInterval(() => {
-      fetchLiveMawaqit();
+      fetchLiveMawaqit(false);
     }, 5 * 60 * 1000);
 
     const timer = setInterval(() => {
@@ -100,7 +117,7 @@ export const PrayerTimesStrip: React.FC<PrayerTimesStripProps> = ({
       clearInterval(syncInterval);
       clearInterval(timer);
     };
-  }, []);
+  }, [fetchLiveMawaqit]);
 
   const scheduleInfo = getPrayerScheduleInfo(
     currentDate,
@@ -227,7 +244,7 @@ export const PrayerTimesStrip: React.FC<PrayerTimesStripProps> = ({
 
             {/* Manual Sync button */}
             <button
-              onClick={fetchLiveMawaqit}
+              onClick={() => fetchLiveMawaqit(true)}
               disabled={isRefreshing}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 hover:text-emerald-900 border border-stone-200 text-xs font-semibold transition-colors cursor-pointer"
               title="Synchroniser immédiatement avec Mawaqit"

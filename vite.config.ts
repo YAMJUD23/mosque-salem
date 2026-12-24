@@ -73,96 +73,173 @@ function mosquesDataApiPlugin(): Plugin {
     name: 'mosques-data-api-plugin',
     configureServer(server) {
       // 1. Mawaqit Live Prayer Times & Full 12-Month Calendar
-      server.middlewares.use('/api/mawaqit', async (_req, res) => {
+      server.middlewares.use('/api/mawaqit', async (req, res) => {
         const now = Date.now();
-        if (cachedMawaqitData && now - lastMawaqitCacheTime < MAWAQIT_CACHE_TTL_MS) {
+        const forceRefresh = req.url?.includes('refresh=1');
+        if (!forceRefresh && cachedMawaqitData && now - lastMawaqitCacheTime < MAWAQIT_CACHE_TTL_MS) {
           res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
           res.end(JSON.stringify(cachedMawaqitData));
           return;
         }
 
+        const publicApiFile = path.resolve(__dirname, 'public/api/mawaqit.json');
+        let existingMawaqit: any = null;
         try {
-          const targetUrl = 'https://mawaqit.net/fr/mosquee-salem-de-st-sulpice-la-pointe-saint-sulpice-la-pointe-81370-france-1';
-          const response = await fetch(targetUrl, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-              'Accept': 'text/html,application/xhtml+xml',
-            },
-          });
-          const html = await response.text();
-
-          const timesMatch = html.match(/"times":\s*(\[[^\]]+\])/);
-          const shuruqMatch = html.match(/"shuruq":\s*"([^"]+)"/);
-          const noticeMatch = html.match(/Salam Aleïkoum[^<"]+/);
-          const calendarMatch = html.match(/"calendar":\s*(\[\{.*?\}\])/s);
-
-          const rawTimes = timesMatch ? JSON.parse(timesMatch[1]) : ['06:06', '12:39', '15:28', '17:56', '19:10'];
-          const shuruq = shuruqMatch ? shuruqMatch[1] : '07:23';
-          const notice = noticeMatch
-            ? noticeMatch[0].replace(/&#039;/g, "'")
-            : "Salam Aleïkoum, chers fidèles, l'Iqama de la prière du Fajr a lieu 10 minutes après l'Adhan.";
-          const calendar = calendarMatch ? JSON.parse(calendarMatch[1]) : null;
-
-          const baseTimes = {
-            fajr: rawTimes[0] || '06:06',
-            shuruk: shuruq || '07:23',
-            dhuhr: rawTimes[1] || '12:39',
-            asr: rawTimes[2] || '15:28',
-            maghrib: rawTimes[3] || '17:56',
-            isha: rawTimes[4] || '19:10',
-          };
-
-          const rolledTimes = computeRolledOverTimesFromCalendar(calendar, baseTimes);
-
-          cachedMawaqitData = {
-            success: true,
-            source: 'live-mawaqit',
-            updatedAt: new Date().toISOString(),
-            times: rolledTimes,
-            iqama: {
-              fajr: addMinutesToTime(rolledTimes.fajr, 10),
-              shuruk: '-',
-              dhuhr: addMinutesToTime(rolledTimes.dhuhr, 10),
-              asr: addMinutesToTime(rolledTimes.asr, 10),
-              maghrib: addMinutesToTime(rolledTimes.maghrib, 5),
-              isha: addMinutesToTime(rolledTimes.isha, 10),
-            },
-            jumua: '13:00',
-            announcement: notice,
-            calendar: calendar,
-          };
-          lastMawaqitCacheTime = now;
-
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify(cachedMawaqitData));
-        } catch (err) {
-          const fallback = {
-            success: true,
-            source: 'fallback-official',
-            updatedAt: new Date().toISOString(),
-            times: {
-              fajr: '06:06',
-              shuruk: '07:23',
-              dhuhr: '12:39',
-              asr: '15:28',
-              maghrib: '17:56',
-              isha: '19:10',
-            },
-            iqama: {
-              fajr: '06:16',
-              shuruk: '-',
-              dhuhr: '12:49',
-              asr: '15:38',
-              maghrib: '18:01',
-              isha: '19:20',
-            },
-            jumua: '13:00',
-            announcement: "Salam Aleïkoum, chers fidèles, l'Iqama de la prière du Fajr a lieu 10 minutes après l'Adhan.",
-            calendar: null,
-          };
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify(fallback));
+          if (fs.existsSync(publicApiFile)) {
+            existingMawaqit = JSON.parse(fs.readFileSync(publicApiFile, 'utf8'));
+          }
+        } catch {
+          existingMawaqit = null;
         }
+
+        const mawaqitCandidateUrls = [
+          'https://mawaqit.net/fr/m/mosquee-salem-de-st-sulpice-la-pointe-saint-sulpice-la-pointe-81370-france-1',
+          'https://mawaqit.net/fr/mosquee-salem-de-st-sulpice-la-pointe-saint-sulpice-la-pointe-81370-france-1',
+        ];
+
+        let calendar: Array<Record<string, string[]>> | null =
+          Array.isArray(existingMawaqit?.calendar) && existingMawaqit.calendar.length === 12
+            ? existingMawaqit.calendar
+            : null;
+        let iqamaCalendar: Array<Record<string, string[]>> | null =
+          Array.isArray(existingMawaqit?.iqamaCalendar) && existingMawaqit.iqamaCalendar.length === 12
+            ? existingMawaqit.iqamaCalendar
+            : null;
+        let jumua = existingMawaqit?.jumua || '13:00';
+        let notice =
+          existingMawaqit?.announcement ||
+          "Salam Aleïkoum, chers fidèles, l'Iqama de la prière du Fajr a lieu 10 minutes après l'Adhan.";
+        let baseTimes: Record<string, string> = existingMawaqit?.times || {
+          fajr: '07:01',
+          shuruk: '08:25',
+          dhuhr: '12:55',
+          asr: '15:05',
+          maghrib: '17:26',
+          isha: '19:20',
+        };
+        let source = calendar ? 'cached-calendar' : 'fallback-official';
+
+        for (const targetUrl of mawaqitCandidateUrls) {
+          try {
+            const response = await fetch(targetUrl, {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml',
+                'Cache-Control': 'no-cache',
+              },
+            });
+            if (!response.ok) continue;
+
+            const html = await response.text();
+            const calendarMatch = html.match(/"calendar":\s*(\[\{[\s\S]*?\}\])/);
+            const iqamaCalMatch = html.match(/"iqamaCalendar":\s*(\[\{[\s\S]*?\}\])/);
+            const timesMatch = html.match(/"times":\s*(\[[^\]]+\])/);
+            const shuruqMatch = html.match(/"shuruq":\s*"([^"]+)"/);
+            const jumuaMatch = html.match(/"jumua":\s*"([^"]+)"/);
+            const flashMatch = html.match(/"flash":\s*(\{.*?\})/);
+            const noticeMatch = html.match(/Salam Aleïkoum[^<"]+/);
+
+            let parsedCalendar = false;
+            if (calendarMatch) {
+              try {
+                const parsed = JSON.parse(calendarMatch[1]);
+                if (Array.isArray(parsed) && parsed.length === 12) {
+                  calendar = parsed;
+                  parsedCalendar = true;
+                  source = 'live-mawaqit';
+                }
+              } catch {
+                // keep existing calendar
+              }
+            }
+
+            if (iqamaCalMatch) {
+              try {
+                const parsedIq = JSON.parse(iqamaCalMatch[1]);
+                if (Array.isArray(parsedIq) && parsedIq.length === 12) {
+                  iqamaCalendar = parsedIq;
+                }
+              } catch {
+                // ignore
+              }
+            }
+
+            if (timesMatch) {
+              try {
+                const rawTimes = JSON.parse(timesMatch[1]);
+                if (Array.isArray(rawTimes) && rawTimes.length >= 5) {
+                  baseTimes = {
+                    fajr: rawTimes[0] || baseTimes.fajr,
+                    shuruk: shuruqMatch ? shuruqMatch[1] : baseTimes.shuruk,
+                    dhuhr: rawTimes[1] || baseTimes.dhuhr,
+                    asr: rawTimes[2] || baseTimes.asr,
+                    maghrib: rawTimes[3] || baseTimes.maghrib,
+                    isha: rawTimes[4] || baseTimes.isha,
+                  };
+                }
+              } catch {
+                // ignore
+              }
+            }
+
+            if (jumuaMatch && jumuaMatch[1]) {
+              jumua = jumuaMatch[1];
+            }
+
+            if (flashMatch) {
+              try {
+                const flashObj = JSON.parse(flashMatch[1]);
+                if (flashObj?.content && typeof flashObj.content === 'string') {
+                  notice = flashObj.content.trim();
+                }
+              } catch {
+                // ignore
+              }
+            } else if (noticeMatch) {
+              notice = noticeMatch[0].replace(/&#039;/g, "'");
+            }
+
+            if (parsedCalendar) break;
+          } catch {
+            // try next candidate URL
+          }
+        }
+
+        const rolledTimes = computeRolledOverTimesFromCalendar(calendar, baseTimes);
+
+        cachedMawaqitData = {
+          success: true,
+          source,
+          updatedAt: new Date().toISOString(),
+          times: rolledTimes,
+          iqama: {
+            fajr: addMinutesToTime(rolledTimes.fajr, 10),
+            shuruk: '-',
+            dhuhr: addMinutesToTime(rolledTimes.dhuhr, 10),
+            asr: addMinutesToTime(rolledTimes.asr, 10),
+            maghrib: addMinutesToTime(rolledTimes.maghrib, 5),
+            isha: addMinutesToTime(rolledTimes.isha, 10),
+          },
+          jumua,
+          announcement: notice,
+          calendar,
+          iqamaCalendar,
+        };
+        lastMawaqitCacheTime = now;
+
+        if (source === 'live-mawaqit') {
+          try {
+            fs.mkdirSync(path.dirname(publicApiFile), { recursive: true });
+            fs.writeFileSync(publicApiFile, JSON.stringify(cachedMawaqitData, null, 2), 'utf8');
+          } catch {
+            // ignore write error
+          }
+        }
+
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(JSON.stringify(cachedMawaqitData));
       });
 
       // 2. CotizUp Live Campaign Automatic Sync
