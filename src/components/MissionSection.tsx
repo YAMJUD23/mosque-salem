@@ -49,57 +49,73 @@ export const MissionSection: React.FC = () => {
           </p>
         </div>
 
-        {/* 2-Column Split: Mosque Real Photo on Left + Green Card with Stats on Right */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch mb-12">
+        {/* Grand Full-Width Panoramic Showcase of the Real Mosque Exterior Photo */}
+        <div className="mb-12 rounded-3xl overflow-hidden shadow-2xl border border-stone-200/90 bg-[#0F3223]">
           
-          {/* Left: Real Mosque Exterior Welcome Image */}
-          <div className="lg:col-span-5 rounded-2xl sm:rounded-3xl overflow-hidden shadow-md border border-stone-200/80 bg-stone-100 min-h-[340px] lg:min-h-full relative group">
+          {/* Large Uncropped Panoramic Image Container */}
+          <div className="relative w-full h-[320px] sm:h-[480px] md:h-[560px] lg:h-[640px] overflow-hidden group bg-stone-900">
             <img
               src={mosqueeExterieurAccueil}
               alt="Vue extérieure d'accueil de la Mosquée SALEM de Saint-Sulpice-la-Pointe"
-              className="w-full h-full object-cover object-center group-hover:scale-102 transition-transform duration-500"
-              loading="lazy"
+              className="w-full h-full object-cover object-center group-hover:scale-102 transition-transform duration-1000 ease-out"
+              loading="eager"
             />
-            <div className="absolute bottom-3 left-3 bg-black/70 backdrop-blur-xs text-white text-[11px] font-medium px-3 py-1 rounded-lg">
-              Cadre de recueillement & de fraternité
+
+            {/* Subtle top and bottom gradient for badge readability without hiding the facade */}
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0F3223] via-transparent to-black/25 pointer-events-none" />
+
+            {/* Top Floating Badges */}
+            <div className="absolute top-4 sm:top-6 left-4 sm:left-6 right-4 sm:right-6 flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-emerald-950/90 backdrop-blur-md text-white text-xs sm:text-sm font-bold px-4 py-2 rounded-full border border-emerald-500/60 shadow-lg flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+                <span>Vue d'accueil extérieure · Mosquée SALEM</span>
+              </div>
+
+              <div className="bg-black/65 backdrop-blur-md text-white text-xs sm:text-sm font-medium px-3.5 py-1.5 rounded-full border border-white/20 shadow-md">
+                Cadre de recueillement & de fraternité
+              </div>
             </div>
           </div>
 
-          {/* Right: Deep Green Feature Card */}
-          <div className="lg:col-span-7 bg-[#0F3223] text-white rounded-2xl sm:rounded-3xl p-6 sm:p-10 flex flex-col justify-between shadow-xl border border-emerald-800/60">
-            <div className="space-y-4">
-              <span className="text-xs font-semibold tracking-wider text-amber-300 uppercase">
-                Au service des fidèles de Saint-Sulpice
-              </span>
-              <h3 className="font-editorial text-2xl sm:text-3xl font-bold text-white leading-snug">
-                Prier dans la sérénité et transmettre aux générations futures
-              </h3>
-              <p className="text-emerald-100/85 text-sm sm:text-base leading-relaxed">
-                Notre association veille au bon fonctionnement du lieu de culte, à l’accueil des fidèles pour les cinq prières quotidiennes et le Joumou’a, ainsi qu’à l’enseignement de la langue arabe dans un cadre fraternel et ordonné.
-              </p>
+          {/* Bottom Deep Green Feature & Stats Banner Integrated Under the Grand Photo */}
+          <div className="bg-[#0F3223] text-white p-6 sm:p-10 lg:px-12 lg:py-10 border-t border-emerald-800/70">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+              
+              <div className="lg:col-span-7 space-y-3">
+                <span className="text-xs font-semibold tracking-wider text-amber-300 uppercase block">
+                  Au service des fidèles de Saint-Sulpice
+                </span>
+                <h3 className="font-editorial text-2xl sm:text-3xl lg:text-4xl font-bold text-white leading-snug">
+                  Prier dans la sérénité et transmettre aux générations futures
+                </h3>
+                <p className="text-emerald-100/85 text-sm sm:text-base leading-relaxed max-w-2xl">
+                  Notre association veille au bon fonctionnement du lieu de culte, à l’accueil des fidèles pour les cinq prières quotidiennes et le Joumou’a, ainsi qu’à l’enseignement de la langue arabe dans un cadre fraternel et ordonné.
+                </p>
+              </div>
 
-              <div className="pt-2">
+              <div className="lg:col-span-5 flex lg:justify-end">
                 <a
                   href="#projet-parking"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold text-emerald-950 bg-amber-400 hover:bg-amber-300 rounded-xl transition-colors shadow-sm"
+                  className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-sm font-bold text-emerald-950 bg-amber-400 hover:bg-amber-300 rounded-xl transition-all shadow-lg w-full sm:w-auto"
                 >
                   <span>Soutenir le grand projet du parking</span>
                   <ArrowRight className="w-4 h-4" />
                 </a>
               </div>
+
             </div>
 
             {/* Stats strip at the bottom of the card */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 mt-6 border-t border-emerald-800/80">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 pt-8 mt-8 border-t border-emerald-800/80">
               {stats.map((stat, i) => (
                 <div key={i} className="space-y-1">
-                  <div className="font-editorial text-2xl sm:text-3xl font-bold text-amber-300 tabular-nums">
+                  <div className="font-editorial text-2xl sm:text-3xl lg:text-4xl font-bold text-amber-300 tabular-nums">
                     {stat.value}
                   </div>
-                  <div className="text-xs font-semibold text-white">
+                  <div className="text-xs sm:text-sm font-semibold text-white">
                     {stat.label}
                   </div>
-                  <div className="text-[11px] text-emerald-200/70">
+                  <div className="text-xs text-emerald-200/75">
                     {stat.desc}
                   </div>
                 </div>
